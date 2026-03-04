@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PDF Synthetic Filler</title>
+    <style>
+      :root {
+        --bg: #f3efe6;
+        --panel: rgba(255, 252, 246, 0.88);
+        --ink: #1d2a2a;
+        --accent: #a44a3f;
+        --accent-soft: #f0c4a7;
+        --line: rgba(29, 42, 42, 0.14);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Avenir Next", "Trebuchet MS", sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(circle at top left, rgba(164, 74, 63, 0.18), transparent 35%),
+          radial-gradient(circle at bottom right, rgba(120, 150, 130, 0.18), transparent 30%),
+          linear-gradient(135deg, #f8f4ea 0%, #efe6d8 100%);
+        min-height: 100vh;
+      }
+      main {
+        width: min(960px, calc(100vw - 32px));
+        margin: 32px auto;
+        padding: 28px;
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background: var(--panel);
+        backdrop-filter: blur(12px);
+        box-shadow: 0 20px 60px rgba(45, 38, 28, 0.12);
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: clamp(2rem, 4vw, 3.5rem);
+        line-height: 0.95;
+        letter-spacing: -0.04em;
+      }
+      p.lead {
+        margin: 0 0 24px;
+        max-width: 56ch;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 16px;
+      }
+      .panel {
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.62);
+      }
+      label {
+        display: block;
+        font-size: 0.9rem;
+        margin-bottom: 6px;
+      }
+      input, button {
+        width: 100%;
+        font: inherit;
+      }
+      input[type="file"],
+      input[type="number"],
+      input[type="range"],
+      input[type="text"] {
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.9);
+      }
+      button {
+        margin-top: 12px;
+        padding: 12px 16px;
+        border: none;
+        border-radius: 999px;
+        background: var(--ink);
+        color: white;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .status {
+        margin-top: 14px;
+        min-height: 1.5em;
+      }
+      details {
+        margin-top: 16px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+      }
+      th, td {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid var(--line);
+        font-size: 0.92rem;
+      }
+      .pill {
+        display: inline-flex;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        font-size: 0.85rem;
+      }
+      .actions {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .actions > * {
+        flex: 1 1 200px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Fill Once, Generate Many</h1>
+      <p class="lead">
+        Upload one AcroForm PDF, inspect its detected fields, then generate a ZIP of flattened printed and handwritten-style variants using synthetic data.
+      </p>
+      <div class="grid">
+        <section class="panel">
+          <label for="pdf">Fillable PDF</label>
+          <input id="pdf" type="file" accept="application/pdf">
+          <button id="inspect-btn">Inspect Fields</button>
+          <div class="status" id="inspect-status"></div>
+        </section>
+        <section class="panel">
+          <label for="count">N outputs</label>
+          <input id="count" type="number" value="5" min="1">
+          <label for="handwriting">Handwriting %</label>
+          <div class="meta">
+            <input id="handwriting" type="range" value="40" min="0" max="100">
+            <span class="pill" id="handwriting-value">40%</span>
+          </div>
+          <label for="seed">Optional seed</label>
+          <input id="seed" type="text" placeholder="Blank = random">
+          <div class="actions">
+            <button id="generate-btn" class="secondary" disabled>Generate</button>
+            <button id="download-btn" disabled>Download ZIP</button>
+          </div>
+          <div class="status" id="job-status"></div>
+        </section>
+      </div>
+      <details id="fields-section">
+        <summary>List detected fields</summary>
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Page</th>
+              <th>Rect</th>
+            </tr>
+          </thead>
+          <tbody id="fields-body">
+            <tr><td colspan="3">Upload and inspect a PDF to populate this list.</td></tr>
+          </tbody>
+        </table>
+      </details>
+    </main>
+    <script>
+      const inspectBtn = document.getElementById("inspect-btn");
+      const generateBtn = document.getElementById("generate-btn");
+      const downloadBtn = document.getElementById("download-btn");
+      const inspectStatus = document.getElementById("inspect-status");
+      const jobStatus = document.getElementById("job-status");
+      const fieldsBody = document.getElementById("fields-body");
+      const handwriting = document.getElementById("handwriting");
+      const handwritingValue = document.getElementById("handwriting-value");
+      let uploadId = null;
+      let jobId = null;
+
+      handwriting.addEventListener("input", () => {
+        handwritingValue.textContent = `${handwriting.value}%`;
+      });
+
+      inspectBtn.addEventListener("click", async () => {
+        const pdf = document.getElementById("pdf").files[0];
+        if (!pdf) {
+          inspectStatus.textContent = "Choose a PDF first.";
+          return;
+        }
+        inspectBtn.disabled = true;
+        inspectStatus.textContent = "Inspecting PDF...";
+        generateBtn.disabled = true;
+        downloadBtn.disabled = true;
+        const formData = new FormData();
+        formData.append("upload", pdf);
+        try {
+          const response = await fetch("/inspect", { method: "POST", body: formData });
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data.detail || "Inspection failed");
+          }
+          uploadId = data.upload_id;
+          renderFields(data.fields || []);
+          inspectStatus.textContent = `Detected ${data.fields.length} fields.`;
+          generateBtn.disabled = false;
+        } catch (error) {
+          inspectStatus.textContent = error.message;
+        } finally {
+          inspectBtn.disabled = false;
+        }
+      });
+
+      generateBtn.addEventListener("click", async () => {
+        if (!uploadId) {
+          jobStatus.textContent = "Inspect a PDF first.";
+          return;
+        }
+        const formData = new FormData();
+        formData.append("upload_id", uploadId);
+        formData.append("count", document.getElementById("count").value);
+        formData.append("handwriting_percent", handwriting.value);
+        formData.append("seed", document.getElementById("seed").value);
+        generateBtn.disabled = true;
+        downloadBtn.disabled = true;
+        jobStatus.textContent = "Starting job...";
+        try {
+          const response = await fetch("/generate", { method: "POST", body: formData });
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data.detail || "Generation failed");
+          }
+          jobId = data.job_id;
+          pollJob();
+        } catch (error) {
+          jobStatus.textContent = error.message;
+          generateBtn.disabled = false;
+        }
+      });
+
+      downloadBtn.addEventListener("click", () => {
+        if (jobId) {
+          window.location.href = `/download/${jobId}`;
+        }
+      });
+
+      function renderFields(fields) {
+        if (!fields.length) {
+          fieldsBody.innerHTML = `<tr><td colspan="3">No AcroForm fields detected.</td></tr>`;
+          return;
+        }
+        fieldsBody.innerHTML = fields.map((field) => `
+          <tr>
+            <td>${field.name}</td>
+            <td>${field.page}</td>
+            <td>[${field.rect.join(", ")}]</td>
+          </tr>
+        `).join("");
+      }
+
+      async function pollJob() {
+        if (!jobId) return;
+        const response = await fetch(`/status/${jobId}`);
+        const data = await response.json();
+        jobStatus.textContent = data.error || data.message;
+        if (data.status === "done") {
+          generateBtn.disabled = false;
+          downloadBtn.disabled = false;
+          return;
+        }
+        if (data.status === "error") {
+          generateBtn.disabled = false;
+          return;
+        }
+        setTimeout(pollJob, 700);
+      }
+    </script>
+  </body>
+</html>
