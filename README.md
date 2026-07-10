@@ -19,7 +19,7 @@ Optional sample form:
 python samples/create_sample_pdf.py
 ```
 
-This writes [`samples/sample_form.pdf`](/Users/niranjan/Documents/ai-code/pdf-filler/samples/sample_form.pdf) when dependencies are installed.
+This writes [`samples/sample_form.pdf`](samples/sample_form.pdf) when dependencies are installed.
 
 ## How To Use
 
@@ -65,6 +65,14 @@ Each `audit.jsonl` line includes:
 - Flattening is best effort and validated by reopening the output and checking for remaining widgets.
 - Handwriting uses simulation effects on top of available local fonts. Visual quality depends on the fonts present on the machine.
 - Very dense or tiny fields may trigger shrink-to-fit warnings or placement skips.
+
+## Third-Party Assets
+
+This repository vendors a trimmed subset of the upstream
+`X-rayLaser/pytorch-handwriting-synthesis-toolkit` project, including the
+`checkpoints/Epoch_52/model.pt` pretrained checkpoint used by the handwriting
+renderer. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for provenance
+and license notes.
 
 ## Tests
 
